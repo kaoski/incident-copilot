@@ -1,0 +1,18 @@
+[project]
+name = "incident-copilot"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28.1",
+    "ollama>=0.6.2",
+    "pydantic>=2.13.4",
+    "python-dotenv>=1.2.2",
+    "truststore>=0.10.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
