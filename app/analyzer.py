@@ -1,10 +1,12 @@
 import os
 import json
-from ollama import chat
+import asyncio
+from ollama import AsyncClient
 from app.models import IncidentAnalysis
 from app.tools import (
         get_service_health,
-        get_recent_deployments
+        get_recent_deployments,
+        get_recent_logs,
         )
 import truststore
 from pydantic import BaseModel
@@ -52,18 +54,21 @@ class IncidentAnalyzer:
 
     def __init__(self) -> None:
         self.model = os.environ.get("OLLAMA_MODEL", "qwen2.5:14b")
+        self.client = AsyncClient()
 
         self.available_functions = {
                 "get_service_health": get_service_health,
-                "get_recent_deployments": get_recent_deployments
+                "get_recent_deployments": get_recent_deployments,
+                "get_recent_logs": get_recent_logs
         }
 
         self.tools = [
                 get_recent_deployments,
                 get_service_health,
+                get_recent_logs,
         ]
 
-    def analyze(self, incident: str) -> IncidentAnalysis:
+    async def analyze(self, incident: str) -> IncidentAnalysis:
         
         messages = [
                 {
@@ -76,24 +81,24 @@ class IncidentAnalyzer:
                 }
         ]
 
-        response = chat(
+        response = await self.client.chat(
                 model = self.model,
                 messages = messages,
                 format = IncidentAnalysis.model_json_schema(), 
         )
 
-        self._run_agent_loop(messages)
+        await self._run_agent_loop(messages)
 
-        return self._generate_final_analysis(messages)
+        return await self._generate_final_analysis(messages)
 
 
-    def _run_agent_loop(self, messages: list) -> None:
+    async def _run_agent_loop(self, messages: list) -> None:
         max_steps = 5
 
         for step in range(max_steps):
             print(f"[agent] Step {step + 1}")
 
-            response = chat(
+            response = await self.client.chat(
                     model=self.model,
                     messages=messages,
                     tools=self.tools
@@ -114,52 +119,51 @@ class IncidentAnalyzer:
             tool_calls = response.message.tool_calls
 
             if not tool_calls:
-                print("[agent] No more tool calls")
+                print("[agent] Investigation Complete")
                 return
 
-            for tool_call in tool_calls:
-                tool_name = tool_call.function.name
-                arguments = tool_call.function.arguments
+            tool_messages = await asyncio.gather(
+                    *[
+                        self._execute_tool_call(tool_call)
+                        for tool_call in tool_calls
+                     ]
+            )
 
-                print(
-                        f"[agent] Requested tool: "
-                        f"{tool_name}({arguments})"
-                )
-
-                function = self.available_functions.get(tool_name)
-
-                if function is None:
-                    result = json.dumps(
-                            {
-                                "error":f"Unknown Tool: {tool_name}"
-                            }
-                    )
-
-                else:
-                    try:
-                        tool_result = function(**arguments)
-                        result = serialize_tool_result(tool_result)
-                    except Exception as exc:
-                        result = json.dumps(
-                                {
-                                    "error": str(exc)
-                                }
-                        )
-
-                print(f"[tool] Result: {result}")
-
-                messages.append(
-                        {
-                            "role":"tool",
-                            "tool_name":tool_name,
-                            "content": result
-                        }
-                )
+            messages.extend(tool_messages)
 
         raise RuntimeError(
                f"Agent exceeded maximum number of steps: {max_steps}")
 
-    def _generate_final_analysis(
+
+    async def _execute_tool_call(self, tool_call) -> dict:
+        function_name = tool_call.function.name
+        arguments = tool_call.function.arguments
+
+        function = self.available_functions.get(function_name)
+
+        if function is None:
+            raise ValueError(
+                    f"Unknown tool requested: {function_name}"
+            )
+
+        print(
+                f"[agent] Requested tool: "
+                f"{function_name}({arguments})"
+        )
+
+        result = await asyncio.to_thread(function, **arguments)
+
+        serialized_result = serialize_tool_result (result)
+
+        print("[tool] Result: {serialized_result}")
+
+        return {
+                "role": "tool",
+                "content": serialized_result,
+                "tool_name": function_name,
+        }
+
+    async def _generate_final_analysis(
             self,
             messages: list,
             ) -> IncidentAnalysis:
@@ -176,7 +180,7 @@ class IncidentAnalyzer:
                 }
         )
 
-        response = chat(
+        response = await self.client.chat(
                 model=self.model,
                 messages = messages,
                 format = IncidentAnalysis.model_json_schema(),

@@ -1,3 +1,4 @@
+import time
 from pydantic import BaseModel
 from datetime import datetime
 
@@ -110,4 +111,59 @@ class LogEntry(BaseModel):
 def get_recent_logs(service: str, limit: int = 20) -> list[LogEntry]:
     """
     Get recent application logs for production service.
+
+    Args:
+        service: Name of the production service.
+        limit: Maximum number of log entries to return.
+
+    Returns:
+        Recent Application logs ordered from newest to oldest.
     """
+
+    service = service.strip().lower().replace("_", "-")
+
+    fake_logs = {
+            "payment-service": [
+            LogEntry(
+                timestamp="2026-08-18T18:42:11+05:30",
+                level="ERROR",
+                service="payment-service",
+                message=(
+                    "DatabaseTimeout: query exceeded "
+                    "3000ms timeout"
+                ),
+            ),
+            LogEntry(
+                timestamp="2026-08-18T18:42:08+05:30",
+                level="ERROR",
+                service="payment-service",
+                message=(
+                    "PaymentRepository: failed to fetch "
+                    "payment transaction"
+                ),
+            ),
+            LogEntry(
+                timestamp="2026-08-18T18:41:53+05:30",
+                level="WARN",
+                service="payment-service",
+                message=(
+                    "Database connection pool wait time "
+                    "exceeded 1500ms"
+                ),
+            ),
+            LogEntry(
+                timestamp="2026-08-18T18:41:20+05:30",
+                level="WARN",
+                service="payment-service",
+                message=(
+                    "Database connection pool utilization "
+                    "reached 96%"
+                ),
+            ),
+            ],
+            "checkout-service": []
+    }
+
+    return fake_logs.get(service, [])[:limit]
+
+

@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 from dotenv import load_dotenv
 from app.analyzer import IncidentAnalyzer
 
@@ -17,7 +18,11 @@ def main() -> None:
 
     args = parser.parse_args()
     analyzer = IncidentAnalyzer()
-    analysis = analyzer.analyze(args.incident)
+
+    analysis = asyncio.run(
+            analyzer.analyze(args.incident)
+    )
+
     print(analysis.model_dump_json(indent=2))
 
 
