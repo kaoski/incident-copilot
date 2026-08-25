@@ -1,4 +1,5 @@
 import os
+import time
 import json
 import asyncio
 from ollama import AsyncClient
@@ -122,18 +123,26 @@ class IncidentAnalyzer:
                 print("[agent] Investigation Complete")
                 return
 
-            tool_messages = await asyncio.gather(
-                    *[
-                        self._execute_tool_call(tool_call)
-                        for tool_call in tool_calls
-                     ]
-            )
+            start = time.perf_counter()
+
+            tool_messages = await self._execute_tool_calls(tool_calls)
+
+            elapsed = time.perf_counter() - start
+
+            print(f"[agent] Tool batch completed in {elapsed: .2f}s")
 
             messages.extend(tool_messages)
 
         raise RuntimeError(
                f"Agent exceeded maximum number of steps: {max_steps}")
 
+    async def _execute_tool_calls(self, tool_calls):
+        return await asyncio.gather(
+                *[
+                    self._execute_tool_call(tool_call)
+                    for tool_call in tool_calls
+                 ]
+        )
 
     async def _execute_tool_call(self, tool_call) -> dict:
         function_name = tool_call.function.name
@@ -155,7 +164,7 @@ class IncidentAnalyzer:
 
         serialized_result = serialize_tool_result (result)
 
-        print("[tool] Result: {serialized_result}")
+        print(f"[tool] Result: {serialized_result}")
 
         return {
                 "role": "tool",
@@ -208,7 +217,7 @@ def to_json_serializable(value):
             for item in value
         ]
 
-    if instance(value, dict):
+    if isinstance(value, dict):
         return {
             key: to_json_serializable(item)
             for key, item in value.items()
