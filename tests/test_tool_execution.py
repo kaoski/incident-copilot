@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import json
 from app.analyzer import IncidentAnalyzer
 import pytest
 
@@ -39,7 +40,7 @@ async def test_execute_single_tool():
 
 
 @pytest.mark.asyncio
-async def test_one_tool_failure_causes_batch_to_raise():
+async def test_one_tool_failure_does_not_fail_batch():
     analyzer = IncidentAnalyzer()
 
     def healthy_tool():
@@ -58,9 +59,34 @@ async def test_one_tool_failure_causes_batch_to_raise():
             make_tool_call("broken_tool", {}),
     ]
 
-    with pytest.raises(RuntimeError, match="backend unavailable"):
-        await analyzer._execute_tool_calls(tool_calls)
+    messages = await analyzer._execute_tool_calls(tool_calls)
+
+    assert len(messages) == 2
+
+    healthy_payload = json.loads(messages[0]["content"])
+    broken_payload = json.loads(messages[1]["content"])
+
+    assert healthy_payload["ok"] is True
+    assert healthy_payload["data"]["status"] == "healthy"
+
+    assert broken_payload["ok"] is False
+    assert broken_payload["error"]["type"] == "RuntimeError"
+    assert broken_payload["error"]["message"] == "backend unavailable"
 
 
 
+@pytest.mark.asyncio
+async def test_unknown_tool_returns_failure():
+    analyzer = IncidentAnalyzer()
 
+    tool_call = make_tool_call(
+            "delete_datacenter",
+            {},
+    )
+
+    message = await analyzer._execute_tool_call(tool_call)
+
+    payload = json.loads(message["content"])
+
+    assert payload ["ok"] is False
+    assert payload ["error"]["type"] == "UnknownToolError"

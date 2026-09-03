@@ -151,26 +151,42 @@ class IncidentAnalyzer:
         function = self.available_functions.get(function_name)
 
         if function is None:
-            raise ValueError(
-                    f"Unknown tool requested: {function_name}"
-            )
+            payload = {
+                    "ok": False,
+                    "error":{
+                        "type":"UnknownToolError",
+                        "message":f"Unknown Tool: {function_name}"
+                    },
+            }
 
-        print(
-                f"[agent] Requested tool: "
-                f"{function_name}({arguments})"
-        )
+            return {
+                    "role": "tool",
+                    "tool_name": function_name,
+                    "content": json.dumps(payload),
+            }
 
-        result = await asyncio.to_thread(function, **arguments)
 
-        serialized_result = serialize_tool_result (result)
+        try:
+            result = await asyncio.to_thread(function, **arguments)
+            payload = {
+                    "ok": True,
+                    "data": to_json_serializable(result),
+            }
 
-        print(f"[tool] Result: {serialized_result}")
+        except Exception as exc:
+            payload = {
+                    "ok": False,
+                    "error": {
+                        "type": type(exc).__name__,
+                        "message": str(exc),
+                    },
+            }
 
         return {
-                "role": "tool",
-                "content": serialized_result,
-                "tool_name": function_name,
-        }
+                "role":"tool",
+                "tool_name":function_name,
+                "content":json.dumps(payload)
+            }
 
     async def _generate_final_analysis(
             self,
